@@ -2,6 +2,8 @@ var APP = APP || {};
 
 APP.configurations = (function($) {
 
+    var ethCapable = null;
+
     function init() {
         registerEventHandler();
         fetchConfigs();
@@ -17,16 +19,23 @@ APP.configurations = (function($) {
     function fetchConfigs() {
         loadingStatusElem = $('#loading-status');
         loadingStatusElem.text("Loading...");
+        // the empty fields would overwrite the settings
+        $('#button-save').prop('disabled', true);
 
         $.ajax({
             type: "GET",
             url: 'cgi-bin/get_configs.sh?conf=system',
             dataType: "json",
             success: function(response) {
+                if (response.error) {
+                    loadingStatusElem.text("Error while loading");
+                    return;
+                }
                 loadingStatusElem.fadeOut(500);
+                $('#button-save').prop('disabled', false);
 
                 $.each(response, function(key, state) {
-                    if (key == "HOSTNAME" || key == "TIMEZONE" || key == "TIMELAPSE_DT" || key == "TIMELAPSE_VDT" || key == "NTP_SERVER" || key == "HTTPD_PORT" || key == "RTSP_PORT" || key == "USERNAME")
+                    if (key == "HOSTNAME" || key == "TIMEZONE" || key == "TIMELAPSE_DT" || key == "TIMELAPSE_VDT" || key == "NTP_SERVER" || key == "HTTPD_PORT" || key == "RTSP_PORT" || key == "USERNAME" || key == "SYSLOG_SERVER")
                         $('input[type="text"][data-key="' + key + '"]').prop('value', state);
                     else if (key == "RTSP_ALT" || key == "RTSP_STREAM" || key == "RTSP_AUDIO" || key=="SWAP_SWAPPINESS")
                         $('select[data-key="' + key + '"]').prop('value', state);
@@ -39,6 +48,7 @@ APP.configurations = (function($) {
                 });
             },
             error: function(response) {
+                loadingStatusElem.text("Error while loading");
                 console.log('error', response);
             }
         });
@@ -78,6 +88,7 @@ APP.configurations = (function($) {
         configs["PASSWORD"] = $('input[type="password"][data-key="PASSWORD"]').prop('value');
         configs["SSH_PASSWORD"] = $('input[type="password"][data-key="SSH_PASSWORD"]').prop('value');
         configs["CRONTAB"] = $('textarea#CRONTAB').prop('value');
+        configs["SYSLOG_SERVER"] = $('input[type="text"][data-key="SYSLOG_SERVER"]').prop('value');
         configs["SWAP_SWAPPINESS"] = $('select[data-key="SWAP_SWAPPINESS"]').prop('value');
 
         var configData = JSON.stringify(configs);
@@ -90,7 +101,10 @@ APP.configurations = (function($) {
             data: escapedConfigData,
             dataType: "json",
             success: function(response) {
-                saveStatusElem.text("Saved");
+                if (response && response.error === "false")
+                    saveStatusElem.text(response.message || "Saved");
+                else
+                    saveStatusElem.text((response && response.message) || "Error while saving");
             },
             error: function(response) {
                 saveStatusElem.text("Error while saving");
@@ -109,12 +123,23 @@ APP.configurations = (function($) {
                     if (key == "go2rtc" && state == "no") {
                         $("#RTSP_ALT option[value='go2rtc']").remove();
                     }
+                    if (key == "eth") {
+                        ethCapable = state === "yes";
+                        updateEthOnlyVisibility();
+                    }
                 });
             },
             error: function(response) {
                 console.log('error', response);
             }
         });
+    }
+
+    function updateEthOnlyVisibility() {
+        if (ethCapable === true)
+            $('#row-eth-only').show();
+        else
+            $('#row-eth-only').hide();
     }
 
     function validateHostname(hostname) {

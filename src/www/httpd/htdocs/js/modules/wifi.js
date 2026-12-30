@@ -52,7 +52,7 @@ APP.wifi = (function($) {
                     if (!response || !response.error) {
                         saveStatusElem.text("Not saved, generic error.");
                     } else if (response.error == "true") {
-                        saveStatusElem.text("Not saved, passwords don't match.");
+                        saveStatusElem.text("Not saved, " + (response.message || "generic error") + ".");
                     } else {
                         saveStatusElem.text("Saved");
                     }
@@ -76,15 +76,15 @@ APP.wifi = (function($) {
             success: function(data) {
                 loadingStatusElem.fadeOut(500);
 
-                html = "<select data-key=\"WIFI_ESSID\" id=\"WIFI_ESSID\">";
+                /* the names are text of other networks: not inserted as HTML */
+                var sel = $('<select data-key="WIFI_ESSID" id="WIFI_ESSID"></select>');
                 for (var i = 0; i < data.wifi.length; i++) {
                     if (data.wifi[i].length > 0) {
-                        html += "<option value=\"" + data.wifi[i] + "\">" + data.wifi[i] + "</option>";
+                        sel.append($('<option></option>').attr('value', data.wifi[i]).text(data.wifi[i]));
                     }
                 }
-                html += "<option value=\"Other...\">Other...</option>";
-                html += "</select>"
-                document.getElementById("select-container").innerHTML = html;
+                sel.append($('<option value="Other...">Other...</option>'));
+                $('#select-container').empty().append(sel);
             },
             error: function(response) {
                 console.log('error', response);

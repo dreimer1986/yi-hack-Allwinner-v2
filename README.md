@@ -11,6 +11,8 @@
 yi-hack-Allwinner-v2 is a modification of the firmware for the Allwinner-based Yi Camera platform.
 What's the difference between v1 and v2? Allwinner-v2 is not an upgrade for Allwinner, it's a version dedicated to a different "family". Same cpu but different flash layout.
 
+If you want to move away from the Yi cloud entirely, then take a look at this repo https://github.com/roleoroleo/yi-open-allwinner
+
 ## Table of Contents
 - [Table of Contents](#table-of-contents)
 - [Installation](#installation)
@@ -69,7 +71,7 @@ Check the wiki: https://github.com/roleoroleo/yi-hack-Allwinner-v2/wiki/Manual-f
 
 
 ### Optional Utilities 
-Several [optional utilities](https://github.com/roleoroleo/yi-hack-utils) are avaiable, some supporting experimental features like text-to-speech.
+Several [optional utilities](https://github.com/roleoroleo/yi-hack-utils) are available, some supporting experimental features like text-to-speech.
 
 
 ## Contributing and Bug Reports
@@ -116,6 +118,7 @@ This custom firmware contains features replicated from the [yi-hack-MStar](https
   - PTZ support through a web page (if the cam supports it).
   - PTZ presets.
   - The possibility to disable all the cloud features.
+  - Ethernet-only mode - on cameras with an Ethernet port, disable Wi-Fi and use the wired connection; Wi-Fi is enabled automatically if the link is down for 5 minutes.
   - Swap File on SD.
   - Online firmware upgrade.
   - Load/save/reset configuration.
@@ -140,8 +143,10 @@ Currently this project supports only the following cameras:
 | Yi 1080p Home | IFUS - QFUS - RFUS | 9.0.36* | y211ga | - |
 | Yi 1080p Home | IFUS - QFUS - RFUS | 12.0.37* | y211ga | - |
 | Yi 1080p Home | IFUS - QFUS - RFUS | 12.1.37* | y211ga | - |
+| Yi 1080p Home | * | 9.0.53* | y211ba | - |
 | Yi 1080p Home | QFUS - RFUS | 9.0.35* | y291ga | - |
 | Yi 1080p Home | QFUS - RFUS | 12.0.35* | y291ga | - |
+| Yi 1080p Home | * | 9.0.58* | y213ga | - |
 | Yi Outdoor 1080p | IFUS - RFUS | 9.0.26* | h30ga | - |
 | Yi Outdoor 1080p | IFUS - RFUS | 11.1.26* | h30ga | - |
 | Yi 1080p Dome | *FUS | 9.0.05* | r30gb | beta version (check this issue https://github.com/roleoroleo/yi-hack-Allwinner-v2/issues/484) |
@@ -159,7 +164,9 @@ Currently this project supports only the following cameras:
 | Yi Dome Guard | RFUS | 12.1.47* | r35gb or r37gb | https://github.com/roleoroleo/yi-hack-Allwinner-v2/issues/1156 |
 | Yi Pro 2K Home | RFUS - YFUS - ZFUS | 12.0.51* | y623 | - |
 | Kami mini home | IFUS | 9.0.20* | y28ga | - |
+| Yi Outdoor | - | 9.0.08* | q705br | - |
 | MIBAO G1 1296p dome | - | 9.0.04* | qg311r | - |
+| - | - | 9.0.07* | q321br_lsx | - |
 | BLITZWOLF BW-YIC1 | - | 9.0.41* | b091qp | - |
 | ESCAM PT202 | - | 9.0.41* | b091qp | https://github.com/roleoroleo/yi-hack-Allwinner-v2/discussions/624#discussioncomment-5816561 |
 | YS-QC-02 | - | 9.0.41* | b091qp | https://github.com/roleoroleo/yi-hack_ha_integration/issues/84 |
@@ -213,6 +220,8 @@ Frigate can consume the RTSP streams directly. Enable the RTSP server in the cam
 - `rtsp://IP-CAM/ch0_0.h264` - high resolution
 - `rtsp://IP-CAM/ch0_1.h264` - low resolution
 - `rtsp://IP-CAM/ch0_2.h264` - audio only
+
+The camera serves only the streams selected in Configurations > RTSP Stream. The default is High, so for the examples below, which use `ch0_1.h264` for detection, set it to Low or Both; otherwise `ch0_1.h264` returns 404.
 
 For a minimal setup, use the low resolution stream for detection to reduce load on the camera:
 

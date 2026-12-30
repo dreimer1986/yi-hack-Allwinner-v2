@@ -21,6 +21,12 @@ get_config()
 
 init_config()
 {
+    # Remote syslog is on when system.sh started syslogd (SYSLOG_SERVER set)
+    SYSLOG=no
+    if [ ! -z "$(get_config SYSLOG_SERVER)" ] && [ -S /dev/log ]; then
+        SYSLOG=yes
+    fi
+
     TZ_TMP=$(get_config TIMEZONE)
 
     if [[ x$(get_config USERNAME) != "x" ]] ; then
@@ -52,9 +58,6 @@ init_config()
             RTSP_DAEMON="rtsp_server_yi"
         elif [[ $(get_config RTSP_ALT) == "go2rtc" ]] ; then
             RTSP_DAEMON="go2rtc"
-            if [ ! -f /tmp/sd/yi-hack/bin/go2rtc ]; then
-                RTSP_DAEMON="rRTSPServer"
-            fi
         else
             RTSP_DAEMON="rRTSPServer"
         fi
@@ -69,19 +72,14 @@ init_config()
             RTSP_AUDIO="no"
             ONVIF_AUDIO_ENCODER="audio_encoder=none"
         else
-            ONVIF_AUDIO_ENCODER="audio_encoder=$RTSP_AUDIO"
+            # alaw, ulaw: onvif_simple_server knows only G711
+            ONVIF_AUDIO_ENCODER="audio_encoder=G711"
         fi
         if [ ! -z $RTSP_AUDIO ]; then
             RTSP_AUDIO_OPTION="-a "$RTSP_AUDIO
         fi
         if [ ! -z $RTSP_PORT ]; then
             P_RTSP_PORT="-p "$RTSP_PORT
-        fi
-        if [ ! -z $USERNAME ]; then
-            RTSP_USER="-u "$USERNAME
-        fi
-        if [ ! -z $PASSWORD ]; then
-            RTSP_PASSWORD="-w "$PASSWORD
         fi
 
         RTSP_RES=$(get_config RTSP_STREAM)
@@ -95,12 +93,24 @@ init_config()
                 RTSP_STI=""
             fi
         fi
+        if [[ $(get_config RTSP_USE_SLOT) == "yes" ]]; then
+            RTSP_USE_SLOT="-S -2"
+        fi
     fi
 
     if [[ $(get_config ONVIF_NETIF) == "wlan0" ]] ; then
         ONVIF_NETIF="wlan0"
     else
         ONVIF_NETIF="eth0"
+    fi
+    if [[ $(get_config ETH_ONLY) == "yes" ]] ; then
+        # Ethernet-only mode: bind ONVIF/WS-Discovery to the interface that
+        # currently carries the network (eth0 normally, wlan0 during fallback).
+        if ifconfig eth0 2>/dev/null | grep -q "inet addr:" ; then
+            ONVIF_NETIF="eth0"
+        else
+            ONVIF_NETIF="wlan0"
+        fi
     fi
     ONVIF_AUDIO_BC=$(get_config ONVIF_AUDIO_BC)
     if [ ! -z $ONVIF_AUDIO_BC ]; then
@@ -120,6 +130,16 @@ init_config()
         ONVIF_ENABLE_MEDIA2=1
     else
         ONVIF_ENABLE_MEDIA2=0
+    fi
+    if [[ $(get_config ONVIF_ENABLE_IMAGING) == "yes" ]] ; then
+        ONVIF_ENABLE_IMAGING=1
+    else
+        ONVIF_ENABLE_IMAGING=0
+    fi
+    if [[ $(get_config ONVIF_EMPTY_IF_UNKNOWN) == "yes" ]] ; then
+        ONVIF_EMPTY_IF_UNKNOWN=1
+    else
+        ONVIF_EMPTY_IF_UNKNOWN=0
     fi
     if [[ $(get_config ONVIF_FAULT_IF_UNKNOWN) == "yes" ]] ; then
         ONVIF_FAULT_IF_UNKNOWN=1
@@ -157,17 +177,17 @@ start_rtsp()
         echo "streams:" > /tmp/go2rtc.yaml
         if [ "$RTSP_RES" == "high" ] || [ "$RTSP_RES" == "both" ]; then
             echo "  ch0_0.h264:" >> /tmp/go2rtc.yaml
-            echo "    - exec:h264grabber -m $MODEL_SUFFIX $RTSP_G_STI -r high#backchannel=0" >> /tmp/go2rtc.yaml
+            echo "    - exec:h264grabber -p $RTSP_USE_SLOT -m $MODEL_SUFFIX $RTSP_G_STI -r high#killsignal=15#killtimeout=5#backchannel=0" >> /tmp/go2rtc.yaml
         fi
         if [ "$RTSP_RES" != "low" ] && [ "$RTSP_AUDIO" == "aac" ] ; then
-            echo "    - exec:h264grabber -m $MODEL_SUFFIX -r none -a#backchannel=0" >> /tmp/go2rtc.yaml
+            echo "    - exec:h264grabber -p $RTSP_USE_SLOT -m $MODEL_SUFFIX -r none -a#killsignal=15#killtimeout=5#backchannel=0" >> /tmp/go2rtc.yaml
         fi
         if [ "$RTSP_RES" == "low" ] || [ "$RTSP_RES" == "both" ]; then
             echo "  ch0_1.h264:" >> /tmp/go2rtc.yaml
-            echo "    - exec:h264grabber -m $MODEL_SUFFIX $RTSP_G_STI -r low#backchannel=0" >> /tmp/go2rtc.yaml
+            echo "    - exec:h264grabber -p $RTSP_USE_SLOT -m $MODEL_SUFFIX $RTSP_G_STI -r low#killsignal=15#killtimeout=5#backchannel=0" >> /tmp/go2rtc.yaml
         fi
         if [ "$RTSP_RES" == "low" ] && [ "$RTSP_AUDIO" == "aac" ] ; then
-            echo "    - exec:h264grabber -m $MODEL_SUFFIX -r none -a#backchannel=0" >> /tmp/go2rtc.yaml
+            echo "    - exec:h264grabber -p $RTSP_USE_SLOT -m $MODEL_SUFFIX -r none -a#killsignal=15#killtimeout=5#backchannel=0" >> /tmp/go2rtc.yaml
         fi
 
         echo "" >> /tmp/go2rtc.yaml
@@ -179,38 +199,50 @@ start_rtsp()
         echo "" >> /tmp/go2rtc.yaml
         echo "rtsp:" >> /tmp/go2rtc.yaml
         echo "  listen: \":$RTSP_PORT\"" >> /tmp/go2rtc.yaml
-        if [ ! -z $USERNAME ]; then
+        if [ ! -z "$USERNAME" ]; then
             echo "  username: \"$USERNAME\"" >> /tmp/go2rtc.yaml
             echo "  password: \"$PASSWORD\"" >> /tmp/go2rtc.yaml
         fi
 
-        $RTSP_DAEMON -c /tmp/go2rtc.yaml -d
+        GOMEMLIMIT=4MiB $RTSP_DAEMON -c /tmp/go2rtc.yaml -d
     else
 
         if [[ $RTSP_RES == "low" ]]; then
             if [ "$RTSP_ALT" == "alternative" ]; then
-                h264grabber -m $MODEL_SUFFIX $RTSP_G_STI -r low $H264GRABBER_AUDIO -f &
+                h264grabber -p $RTSP_USE_SLOT -m $MODEL_SUFFIX $RTSP_G_STI -r low $H264GRABBER_AUDIO -f &
                 sleep 1
             fi
-            $RTSP_DAEMON -m $MODEL_SUFFIX -r low $RTSP_STI $RTSP_AUDIO_OPTION $P_RTSP_PORT $RTSP_USER $RTSP_PASSWORD $RTSP_AUDIO_BC &
+            if [ "$SYSLOG" == "yes" ]; then
+                ( $RTSP_DAEMON $RTSP_USE_SLOT -m $MODEL_SUFFIX -r low $RTSP_STI $RTSP_AUDIO_OPTION $P_RTSP_PORT ${USERNAME:+-u "$USERNAME"} ${PASSWORD:+-w "$PASSWORD"} $RTSP_AUDIO_BC 2>&1 | logger -t rtsp-server ) &
+            else
+                $RTSP_DAEMON $RTSP_USE_SLOT -m $MODEL_SUFFIX -r low $RTSP_STI $RTSP_AUDIO_OPTION $P_RTSP_PORT ${USERNAME:+-u "$USERNAME"} ${PASSWORD:+-w "$PASSWORD"} $RTSP_AUDIO_BC &
+            fi
         elif [[ $RTSP_RES == "high" ]]; then
             if [ "$RTSP_ALT" == "alternative" ]; then
-                h264grabber -m $MODEL_SUFFIX $RTSP_G_STI -r high $H264GRABBER_AUDIO -f &
+                h264grabber -p $RTSP_USE_SLOT -m $MODEL_SUFFIX $RTSP_G_STI -r high $H264GRABBER_AUDIO -f &
                 sleep 1
             fi
-            $RTSP_DAEMON -m $MODEL_SUFFIX -r high $RTSP_STI $RTSP_AUDIO_OPTION $P_RTSP_PORT $RTSP_USER $RTSP_PASSWORD $RTSP_AUDIO_BC &
+            if [ "$SYSLOG" == "yes" ]; then
+                ( $RTSP_DAEMON $RTSP_USE_SLOT -m $MODEL_SUFFIX -r high $RTSP_STI $RTSP_AUDIO_OPTION $P_RTSP_PORT ${USERNAME:+-u "$USERNAME"} ${PASSWORD:+-w "$PASSWORD"} $RTSP_AUDIO_BC 2>&1 | logger -t rtsp-server ) &
+            else
+                $RTSP_DAEMON $RTSP_USE_SLOT -m $MODEL_SUFFIX -r high $RTSP_STI $RTSP_AUDIO_OPTION $P_RTSP_PORT ${USERNAME:+-u "$USERNAME"} ${PASSWORD:+-w "$PASSWORD"} $RTSP_AUDIO_BC &
+            fi
         elif [[ $RTSP_RES == "both" ]]; then
             if [ "$RTSP_ALT" == "alternative" ]; then
-                h264grabber -m $MODEL_SUFFIX $RTSP_G_STI -r both $H264GRABBER_AUDIO -f &
+                h264grabber -p $RTSP_USE_SLOT -m $MODEL_SUFFIX $RTSP_G_STI -r both $H264GRABBER_AUDIO -f &
                 sleep 1
             fi
-            $RTSP_DAEMON -m $MODEL_SUFFIX -r both $RTSP_STI $RTSP_AUDIO_OPTION $P_RTSP_PORT $RTSP_USER $RTSP_PASSWORD $RTSP_AUDIO_BC &
+            if [ "$SYSLOG" == "yes" ]; then
+                ( $RTSP_DAEMON $RTSP_USE_SLOT -m $MODEL_SUFFIX -r both $RTSP_STI $RTSP_AUDIO_OPTION $P_RTSP_PORT ${USERNAME:+-u "$USERNAME"} ${PASSWORD:+-w "$PASSWORD"} $RTSP_AUDIO_BC 2>&1 | logger -t rtsp-server ) &
+            else
+                $RTSP_DAEMON $RTSP_USE_SLOT -m $MODEL_SUFFIX -r both $RTSP_STI $RTSP_AUDIO_OPTION $P_RTSP_PORT ${USERNAME:+-u "$USERNAME"} ${PASSWORD:+-w "$PASSWORD"} $RTSP_AUDIO_BC &
+            fi
         fi
+    fi
 
-        WD_COUNT=$(ps | grep wd.sh | grep -v grep | grep -c ^)
-        if [ $WD_COUNT -eq 0 ]; then
-            (sleep 30; $YI_HACK_PREFIX/script/wd.sh >/dev/null) &
-        fi
+    WD_COUNT=$(ps | grep wd.sh | grep -v grep | grep -c ^)
+    if [ $WD_COUNT -eq 0 ]; then
+        $YI_HACK_PREFIX/script/wd.sh >/dev/null 2>&1 &
     fi
 }
 
@@ -268,26 +300,28 @@ start_onvif()
     echo "scope=onvif://www.onvif.org/hardware" >> $ONVIF_SRVD_CONF
     echo "scope=onvif://www.onvif.org/name" >> $ONVIF_SRVD_CONF
     echo "adv_enable_media2=$ONVIF_ENABLE_MEDIA2" >> $ONVIF_SRVD_CONF
+    echo "adv_enable_imaging=$ONVIF_ENABLE_IMAGING" >> $ONVIF_SRVD_CONF
+    echo "adv_empty_if_unknown=$ONVIF_EMPTY_IF_UNKNOWN" >> $ONVIF_SRVD_CONF
     echo "adv_fault_if_unknown=$ONVIF_FAULT_IF_UNKNOWN" >> $ONVIF_SRVD_CONF
     echo "adv_fault_if_set=$ONVIF_FAULT_IF_SET" >> $ONVIF_SRVD_CONF
     echo "adv_synology_nvr=$ONVIF_SYNOLOGY_NVR" >> $ONVIF_SRVD_CONF
     echo "" >> $ONVIF_SRVD_CONF
-    if [ ! -z $ONVIF_USERPWD ]; then
-        echo -e $ONVIF_USERPWD >> $ONVIF_SRVD_CONF
+    if [ ! -z "$ONVIF_USERPWD" ]; then
+        echo -e "$ONVIF_USERPWD" >> $ONVIF_SRVD_CONF
         echo "" >> $ONVIF_SRVD_CONF
     fi
-    if [ ! -z $ONVIF_PROFILE_0 ]; then
+    if [ ! -z "$ONVIF_PROFILE_0" ]; then
         echo "#Profile 0" >> $ONVIF_SRVD_CONF
-        echo -e $ONVIF_PROFILE_0 >> $ONVIF_SRVD_CONF
+        echo -e "$ONVIF_PROFILE_0" >> $ONVIF_SRVD_CONF
         echo "" >> $ONVIF_SRVD_CONF
     fi
-    if [ ! -z $ONVIF_PROFILE_1 ]; then
+    if [ ! -z "$ONVIF_PROFILE_1" ]; then
         echo "#Profile 1" >> $ONVIF_SRVD_CONF
-        echo -e $ONVIF_PROFILE_1 >> $ONVIF_SRVD_CONF
+        echo -e "$ONVIF_PROFILE_1" >> $ONVIF_SRVD_CONF
         echo "" >> $ONVIF_SRVD_CONF
     fi
 
-    if [[ $MODEL_SUFFIX == "r30gb" ]] || [[ $MODEL_SUFFIX == "r35gb" ]] || [[ $MODEL_SUFFIX == "r37gb" ]] || [[ $MODEL_SUFFIX == "r40gb" ]] || [[ $MODEL_SUFFIX == "h51ga" ]] || [[ $MODEL_SUFFIX == "h52ga" ]] || [[ $MODEL_SUFFIX == "h60ga" ]] || [[ $MODEL_SUFFIX == "q321br_lsx" ]] || [[ $MODEL_SUFFIX == "qg311r" ]] || [[ $MODEL_SUFFIX == "b091qp" ]] ; then
+    if [[ $MODEL_SUFFIX == "r30gb" ]] || [[ $MODEL_SUFFIX == "r35gb" ]] || [[ $MODEL_SUFFIX == "r37gb" ]] || [[ $MODEL_SUFFIX == "r40ga" ]] || [[ $MODEL_SUFFIX == "h51ga" ]] || [[ $MODEL_SUFFIX == "h52ga" ]] || [[ $MODEL_SUFFIX == "h60ga" ]] || [[ $MODEL_SUFFIX == "q321br_lsx" ]] || [[ $MODEL_SUFFIX == "qg311r" ]] || [[ $MODEL_SUFFIX == "b091qp" ]] ; then
         echo "#PTZ" >> $ONVIF_SRVD_CONF
         echo "ptz=1" >> $ONVIF_SRVD_CONF
         echo "zoom=0" >> $ONVIF_SRVD_CONF
@@ -413,7 +447,7 @@ stop_ftpd()
 
 ps_program()
 {
-    PS_PROGRAM=$(ps | grep $1 | grep -v grep | grep -c ^)
+    PS_PROGRAM=$(ps | grep -E "$1" | grep -v grep | grep -v service.sh | grep -c ^)
     if [ $PS_PROGRAM -gt 0 ]; then
         echo "started"
     else
@@ -433,10 +467,10 @@ fi
 
 NAME=$1
 ACTION=$2
-if [ $# -eq 3 ]; then
+if [ $# -ge 3 ]; then
     PARAM1=$3
 fi
-if [ $# -eq 4 ]; then
+if [ $# -ge 4 ]; then
     PARAM2=$4
 fi
 
@@ -452,7 +486,9 @@ if [ "$ACTION" == "start" ] ; then
     elif [ "$NAME" == "ftpd" ]; then
         start_ftpd $PARAM1
     elif [ "$NAME" == "mqtt" ]; then
-        if [ "$HV" == "11" ] || [ "$HV" == "12" ]; then
+        if [ "$(ps_program mqttv4)" == "started" ]; then
+            echo "mqttv4 already running"
+        elif [ "$HV" == "11" ] || [ "$HV" == "12" ]; then
             if [ "$MODEL_SUFFIX" != "y291ga" ] && [ "$MODEL_SUFFIX" != "y211ga" ] && [ "$MODEL_SUFFIX" != "y623" ]; then
                 mqttv4 -t local > /dev/null &
             else
@@ -474,9 +510,9 @@ if [ "$ACTION" == "start" ] ; then
         fi
     elif [ "$NAME" == "all" ]; then
         start_rtsp
-        start_onvif
+        start_onvif null null
         start_wsdd
-        start_ftpd
+        start_ftpd null
         if [ "$HV" == "11" ] || [ "$HV" == "12" ]; then
             mqttv4 -t local > /dev/null &
         else
@@ -511,14 +547,14 @@ elif [ "$ACTION" == "stop" ] ; then
         stop_rtsp
         stop_onvif
         stop_wsdd
-        stop_ftpd
+        stop_ftpd null
         killall mqtt-config
         killall mqttv4
         killall mp4record
     fi
 elif [ "$ACTION" == "status" ] ; then
     if [ "$NAME" == "rtsp" ]; then
-        RES=$(ps_program rRTSPServer)
+        RES=$(ps_program "rRTSPServer|rtsp_server_yi|go2rtc")
     elif [ "$NAME" == "onvif" ]; then
         RES=$(ps_program onvif_notify_server)
     elif [ "$NAME" == "wsdd" ]; then
@@ -532,7 +568,7 @@ elif [ "$ACTION" == "status" ] ; then
     elif [ "$NAME" == "mp4record" ]; then
         RES=$(ps_program mp4record)
     elif [ "$NAME" == "all" ]; then
-        RES=$(ps_program rRTSPServer)
+        RES=$(ps_program "rRTSPServer|rtsp_server_yi|go2rtc")
     fi
 fi
 

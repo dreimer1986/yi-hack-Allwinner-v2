@@ -1,12 +1,18 @@
+/**
+ * @file mqtt-config.c
+ * @brief mqtt-config: subscribes \<prefix\>/cmnd/# and runs the commands
+ *        (settings and PTZ, validate.c).
+ */
 #include "mqtt-config.h"
 #include "mqtt.h"
 
-mqtt_conf_t mqtt_conf;
-volatile sig_atomic_t run;
-int debug = 1;
+mqtt_conf_t mqtt_conf;          /**< the settings */
+volatile sig_atomic_t run;      /**< 0: stop the main loop */
+int debug = 1;                  /**< 1: messages on stdout */
 
-/*
- * pipe signal handler
+/**
+ * @brief SIGPIPE handler: only a message, so a closed socket doesn't end the program.
+ * @param s the signal
  */
 void handle_pipe_signal(int s)
 {
@@ -30,16 +36,16 @@ void handle_config(const char *key, const char *value)
         if (strlen(value) < sizeof(mqtt_conf.host))
             strcpy(mqtt_conf.host, value);
     } else if(strcmp(key, "MQTT_CLIENT_ID")==0) {
-        mqtt_conf.client_id = malloc((char) strlen(value) + 1 + 2);
+        mqtt_conf.client_id = malloc(strlen(value) + 1 + 2);
         sprintf(mqtt_conf.client_id, "%s_c", value);
     } else if(strcmp(key, "MQTT_PREFIX")==0) {
-        mqtt_conf.mqtt_prefix_cmnd = malloc((char) strlen(value) + 1 + 7);
+        mqtt_conf.mqtt_prefix_cmnd = malloc(strlen(value) + 1 + 7);
         sprintf(mqtt_conf.mqtt_prefix_cmnd, "%s/cmnd/#", value);
     } else if(strcmp(key, "MQTT_USER") == 0) {
-        mqtt_conf.user = malloc((char) strlen(value) + 1);
+        mqtt_conf.user = malloc(strlen(value) + 1);
         strcpy(mqtt_conf.user, value);
     } else if(strcmp(key, "MQTT_PASSWORD") == 0) {
-        mqtt_conf.password = malloc((char) strlen(value) + 1);
+        mqtt_conf.password = malloc(strlen(value) + 1);
         strcpy(mqtt_conf.password, value);
     } else if(strcmp(key, "MQTT_PORT") == 0) {
         errno = 0;
@@ -93,6 +99,7 @@ int mqtt_init_conf(mqtt_conf_t *conf)
     conf->tls = 0;
     conf->qos = 1;
     conf->keepalive = 120;
+    conf->client_id = NULL;
     conf->mqtt_prefix_cmnd = NULL;
 
     fp = open_conf_file(MQTT_CONF_FILE);
@@ -104,9 +111,20 @@ int mqtt_init_conf(mqtt_conf_t *conf)
 
     close_conf_file(fp);
 
+    // Defaults, the same as mqttv4
+    if (conf->client_id == NULL)
+        conf->client_id = strdup("yi-cam_c");
+    if (conf->mqtt_prefix_cmnd == NULL)
+        conf->mqtt_prefix_cmnd = strdup("yicam/cmnd/#");
+
     return 0;
 }
 
+/**
+ * @brief Reads the settings, connects to the broker and runs the commands
+ *        until SIGINT or SIGTERM.
+ * @return 0; -1 if the settings can't be read, -2 if the connection fails
+ */
 int main(int argc, char *argv[])
 {
     int ret;
@@ -138,8 +156,9 @@ int main(int argc, char *argv[])
         while(run)
         {
             mqtt_check_connection();
+            /* mqtt_loop waits for the messages (up to 1 s) and sleeps when
+               the connection is lost: no other wait, or a command waits too */
             mqtt_loop();
-            usleep(500*1000);
         }
 
         stop_mqtt();

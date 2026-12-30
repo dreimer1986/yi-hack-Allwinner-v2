@@ -30,18 +30,12 @@ fi
 if [ $ACTION == "scan" ]; then
 
     printf "Content-type: application/json\r\n\r\n"
-    printf "{\"wifi\":[\n"
-
-    LIST=`iwlist wlan0 scan | grep "ESSID:" | sed 's/^[ \t]*ESSID://g' | grep -v -e '^$'`
-
-    IFS="\""
-    for l in $LIST; do
-        if [ ! -z $(echo $l | tr -d ' ') ]; then
-            printf "\"$l\", \n"
-        fi
-    done
-
-    printf "\"\"]}\n"
+    # iwlist writes the special bytes of the names as \xNN; jq writes the names
+    # as JSON strings (quotes, backslashes, ...). Hidden networks are skipped.
+    iwlist wlan0 scan | sed -n 's/^[ \t]*ESSID:"\(.*\)"[ \t]*$/\1/p' | \
+        sed 's/\\/\\\\/g; s/\\\\x\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g; s/\\x00//g; /^ *$/d' | \
+        while IFS= read -r l; do printf '%b\n' "$l"; done | \
+        jq -R -s -c '{wifi: (split("\n") | map(select(. != "")) + [""])}'
 
 elif [ $ACTION == "save" ]; then
 
@@ -73,21 +67,26 @@ elif [ $ACTION == "save" ]; then
         fi
     done
 
-    if [ "$PWD" == "$PWD2" ]; then
-        $YI_HACK_PREFIX/script/configure_wifi.sh
-        sleep 1
-        rm -f /tmp/configure_wifi.cfg
+    MESSAGE=""
+    if [ "$PWD" != "$PWD2" ]; then
+        MESSAGE="passwords don't match"
+    elif ! OUT=$($YI_HACK_PREFIX/script/configure_wifi.sh 2> /dev/null); then
+        MESSAGE=$(echo "$OUT" | sed -n 's/^error: //p')
+        [ -n "$MESSAGE" ] || MESSAGE="generic error"
+    fi
+    sleep 1
+    rm -f /tmp/configure_wifi.cfg
 
+    if [ -z "$MESSAGE" ]; then
         printf "Content-type: application/json\r\n\r\n"
         printf "{\n"
         printf "\"%s\":\"%s\"\\n" "error" "false"
         printf "}"
     else
-        rm -f /tmp/configure_wifi.cfg
-
         printf "Content-type: application/json\r\n\r\n"
         printf "{\n"
-        printf "\"%s\":\"%s\"\\n" "error" "true"
+        printf "\"%s\":\"%s\",\n" "error" "true"
+        printf "\"%s\":\"%s\"\n" "message" "$MESSAGE"
         printf "}"
     fi
 

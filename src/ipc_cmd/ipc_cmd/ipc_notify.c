@@ -80,7 +80,7 @@ static int parse_message(char *buffer, char *cmd, ssize_t len)
         message_buffer[i * 2 + 1] = lookup[buffer[i] & 0xF];
     }
 
-    message_buffer[(len * 2) + 1] = '\0';
+    message_buffer[len * 2] = '\0';
 
     // Prepare command string
     size_t buffer_size = sizeof(command_buffer);
@@ -113,10 +113,10 @@ void print_usage(char *progname)
 void main(int argc, char ** argv)
 {
     int  option;
-    int  queue_number;
+    int  queue_number = 0;
     char *command = 0;
     char *endptr;
-    
+
     while (1) {
         static struct option long_options[] =
         {
@@ -183,6 +183,11 @@ void main(int argc, char ** argv)
         }
     }
 
+    if ((queue_number == 0) || (command == NULL)) {
+        print_usage(argv[0]);
+        exit(EXIT_FAILURE);
+    }
+
     // Initiliaze message queue
     if(ipc_init(queue_number) != 0) {
         ipc_stop();
@@ -191,8 +196,8 @@ void main(int argc, char ** argv)
 
     char buffer[IPC_MESSAGE_MAX_SIZE];
     ssize_t bytes_read;
-        
-    // Read from message queue and execute user program. 
+
+    // Read from message queue and execute user program.
     while(1) {
         bytes_read = mq_receive(ipc_mq, buffer, IPC_MESSAGE_MAX_SIZE, NULL);
         if(bytes_read >= 0) {

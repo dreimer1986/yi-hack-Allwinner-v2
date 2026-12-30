@@ -1,25 +1,40 @@
+/**
+ * @file mqtt_wolf.c
+ * @brief MQTT client on wolfMQTT (the default; TLS with wolfSSL).
+ */
 #ifndef USE_MOSQUITTO
 #include "mqtt-config.h"
 #include "mqtt.h"
 
-static MqttNet wolf_net;
-static MqttClient wolf_client;
-static mqtt_conf_t *mqtt_conf;
+static MqttNet wolf_net;            /**< network callbacks */
+static MqttClient wolf_client;      /**< the client */
+static mqtt_conf_t *mqtt_conf;      /**< the settings (mqtt_set_conf()) */
 
-unsigned char tx_buf[MQTT_MAX_PACKET_SZ];
-unsigned char rx_buf[MQTT_MAX_PACKET_SZ];
+unsigned char tx_buf[MQTT_MAX_PACKET_SZ];   /**< send buffer */
+unsigned char rx_buf[MQTT_MAX_PACKET_SZ];   /**< receive buffer */
 
-word16 packet_id = 0;
+word16 packet_id = 0;   /**< id of the last SUBSCRIBE or UNSUBSCRIBE */
 
+/** State of the connection */
 enum conn_states {CONN_DISCONNECTED, CONN_CONNECTING, CONN_CONNECTED};
-static enum conn_states conn_state;
+static enum conn_states conn_state;     /**< state of the connection */
 
 static int init_wolf_instance();
 static int mqtt_tls_cb(MqttClient* client);
 static int mqtt_message_cb(MqttClient *client, MqttMessage *msg,
                            byte msg_new, byte msg_done);
 
-static time_t last_ping = 0;
+static time_t last_ping = 0;    /**< time of the last ping */
+
+#define PUB_QUEUE 8     /**< messages waiting to be published */
+/** A message waiting to be published (mqtt_publish()) */
+struct pub_msg {
+    char *topic;        /**< topic */
+    char *payload;      /**< payload, 0 terminated */
+    int retain;         /**< 1: retained */
+};
+static struct pub_msg pub_queue[PUB_QUEUE];     /**< the queue */
+static int pub_count = 0;                       /**< messages in the queue */
 
 extern int debug;
 extern volatile sig_atomic_t run;
@@ -30,11 +45,20 @@ extern volatile sig_atomic_t run;
 *
 *******************************************************************************/
 
+/** Socket of the network callbacks */
 struct net_ctx {
-    int sockfd;
+    int sockfd;     /**< the socket, -1 if closed */
 };
-struct net_ctx ctx;
+struct net_ctx ctx;     /**< the only connection */
 
+/**
+ * @brief Connects the socket (wolfMQTT network callback).
+ * @param context struct net_ctx
+ * @param host broker name or address
+ * @param port broker port
+ * @param timeout_ms unused
+ * @return MQTT_CODE_SUCCESS, negative on errors
+ */
 static int net_connect(void *context, const char *host, word16 port, int timeout_ms)
 {
     (void)timeout_ms;
@@ -72,6 +96,14 @@ static int net_connect(void *context, const char *host, word16 port, int timeout
     return MQTT_CODE_SUCCESS;
 }
 
+/**
+ * @brief Sends a buffer (wolfMQTT network callback).
+ * @param context struct net_ctx
+ * @param buf the data
+ * @param buf_len its length
+ * @param timeout_ms unused
+ * @return bytes sent, negative on errors
+ */
 static int net_write(void *context, const byte *buf, int buf_len, int timeout_ms)
 {
     (void) timeout_ms;
@@ -84,6 +116,14 @@ static int net_write(void *context, const byte *buf, int buf_len, int timeout_ms
     return sent;
 }
 
+/**
+ * @brief Receives up to buf_len bytes, waiting at most timeout_ms (wolfMQTT network callback).
+ * @param context struct net_ctx
+ * @param buf the buffer
+ * @param buf_len its size
+ * @param timeout_ms longest wait
+ * @return bytes received, MQTT_CODE_ERROR_TIMEOUT, or negative on errors
+ */
 static int net_read(void *context, byte *buf, int buf_len, int timeout_ms)
 {
     struct net_ctx *ctx = (struct net_ctx *) context;
@@ -117,6 +157,11 @@ static int net_read(void *context, byte *buf, int buf_len, int timeout_ms)
 }
 
 
+/**
+ * @brief Closes the socket (wolfMQTT network callback).
+ * @param context struct net_ctx
+ * @return MQTT_CODE_SUCCESS
+ */
 static int net_disconnect(void *context)
 {
     struct net_ctx *ctx = (struct net_ctx *) context;
@@ -162,6 +207,10 @@ void stop_mqtt(void)
     MqttClient_DeInit(&wolf_client);
 }
 
+/**
+ * @brief Sets the network callbacks and initializes the client.
+ * @return 0 on success, -2 on errors
+ */
 static int init_wolf_instance()
 {
     int rc;
@@ -187,6 +236,67 @@ static int init_wolf_instance()
     }
 
     return 0;
+}
+
+/**
+ * @brief Queues a message: the message handler runs inside
+ *        MqttClient_WaitMessage(), so the message is sent by mqtt_loop() when
+ *        it returns (publish_queued()).
+ */
+int mqtt_publish(const char *topic, const char *payload, int retain)
+{
+    struct pub_msg *m;
+
+    if (pub_count >= PUB_QUEUE) {
+        fprintf(stderr, "Publish queue full, %s not sent\n", topic);
+        return -1;
+    }
+    /* topic and payload in one packet (2 bytes of topic length, up to 5 of header) */
+    if (strlen(topic) + strlen(payload) + 8 > MQTT_MAX_PACKET_SZ) {
+        fprintf(stderr, "Message too long, %s not sent\n", topic);
+        return -1;
+    }
+    m = &pub_queue[pub_count];
+    m->topic = strdup(topic);
+    m->payload = strdup(payload);
+    if (m->topic == NULL || m->payload == NULL) {
+        free(m->topic);
+        free(m->payload);
+        return -1;
+    }
+    m->retain = retain;
+    pub_count++;
+    return 0;
+}
+
+/**
+ * @brief Sends the queued messages (QoS 0: no acknowledgement to wait for),
+ *        and empties the queue; nothing is sent while disconnected.
+ */
+static void publish_queued(void)
+{
+    MqttPublish pub;
+    int i, rc;
+
+    for (i = 0; i < pub_count; i++) {
+        if (conn_state == CONN_CONNECTED) {
+            memset(&pub, 0, sizeof(pub));
+            pub.retain = pub_queue[i].retain;
+            pub.qos = MQTT_QOS_0;
+            pub.topic_name = pub_queue[i].topic;
+            pub.buffer = (byte *) pub_queue[i].payload;
+            pub.total_len = strlen(pub_queue[i].payload);
+            rc = MqttClient_Publish(&wolf_client, &pub);
+            if (rc != MQTT_CODE_SUCCESS)
+                fprintf(stderr, "MQTT publish error on %s: %s (%d)\n", pub_queue[i].topic,
+                        MqttClient_ReturnCodeToString(rc), rc);
+            else if (debug)
+                printf("Published %s = %s\n", pub_queue[i].topic, pub_queue[i].payload);
+        }
+        free(pub_queue[i].topic);
+        free(pub_queue[i].payload);
+    }
+    pub_count = 0;
 }
 
 void mqtt_loop(void) {
@@ -223,6 +333,9 @@ void mqtt_loop(void) {
         }
     }
 
+    // State published by the commands just handled
+    publish_queued();
+
     // Periodic ping
     int ping_interval = mqtt_conf->keepalive / 2;
     if (ping_interval > MQTT_PING_INTERVAL) ping_interval = MQTT_PING_INTERVAL;
@@ -256,6 +369,12 @@ void mqtt_loop(void) {
     }
 }
 
+/**
+ * @brief Sets up TLS: the broker is checked with CA_CERT; client certificate
+ *        and key are used if both exist.
+ * @param client the client
+ * @return WOLFSSL_SUCCESS, WOLFSSL_FAILURE on errors
+ */
 static int mqtt_tls_cb(MqttClient* client)
 {
     client->tls.ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
@@ -286,6 +405,16 @@ static int mqtt_tls_cb(MqttClient* client)
     return WOLFSSL_SUCCESS;
 }
 
+/**
+ * @brief Handles a message of \<prefix\>/cmnd/...: dump of the settings or
+ *        command (validate.c).
+ * @param client the client
+ * @param msg the message
+ * @param msg_new 1 for the first part of the message
+ * @param msg_done 1 for the last part (only whole messages are handled)
+ * @return always MQTT_CODE_SUCCESS: with an error MqttClient_WaitMessage()
+ *         fails and mqtt_loop() closes the connection
+ */
 static int mqtt_message_cb(MqttClient *client, MqttMessage *msg,
                            byte msg_new, byte msg_done)
 {
@@ -293,16 +422,20 @@ static int mqtt_message_cb(MqttClient *client, MqttMessage *msg,
     char conf_file[256];
     char *slash;
     int len;
-    char ipc_cmd_param[2];
+    char ipc_cmd_param[PARAM_SIZE];
     char cmd_line[1024];
     char *s;
     char value[MAX_VALUE_LENGTH];
 
     if ((msg_new != 1) || (msg_done != 1)) {
         if (debug) printf("Unhandled message\n");
-        return -1;
+        return MQTT_CODE_SUCCESS;
     }
 
+    if (msg->topic_name_len >= MAX_LINE_LENGTH) {
+        if (debug) printf("Message topic exceeds buffer size\n");
+        return MQTT_CODE_SUCCESS;
+    }
     memset(topic_name, '\0', MAX_LINE_LENGTH);
     strncpy(topic_name, msg->topic_name, msg->topic_name_len);
     if (debug) printf("Received message for topic '%s'\n", topic_name);
@@ -319,25 +452,30 @@ static int mqtt_message_cb(MqttClient *client, MqttMessage *msg,
     len = strlen(mqtt_conf->mqtt_prefix_cmnd) - 2;
     if (len >= MAX_LINE_LENGTH) {
         if (debug) printf("Message topic exceeds buffer size\n");
-        return -1;
+        return MQTT_CODE_SUCCESS;
     }
     strncpy(topic_prefix, mqtt_conf->mqtt_prefix_cmnd, len);
     if (strncasecmp(topic_prefix, topic_name, len) != 0) {
-        return -1;
+        return MQTT_CODE_SUCCESS;
     }
     if (strlen(topic_name) < len + 2) {
-        return -1;
+        return MQTT_CODE_SUCCESS;
     }
     if (strchr(topic_name, '/') == NULL) {
-        return -1;
+        return MQTT_CODE_SUCCESS;
     }
     strcpy(topic, &(topic_name)[len + 1]);
     slash = strchr(topic, '/');
     if (slash == NULL) {
+        if (strlen(topic) >= MAX_KEY_LENGTH) {
+            if (debug) printf("Message subtopic exceeds buffer size\n");
+            return MQTT_CODE_SUCCESS;
+        }
         strcpy(file, topic);
-        if (strlen(file) == 0) {
+        // Only letters and _: the name is part of a command line
+        if ((strlen(file) == 0) || (strspn(file, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_") != strlen(file))) {
             if (debug) printf("Wrong message subtopic\n");
-            return -1;
+            return MQTT_CODE_SUCCESS;
         }
         if ((msg->buffer == NULL) || (msg->buffer_len == 0)) {
             // Send response with a dump of the configuration
@@ -345,29 +483,29 @@ static int mqtt_message_cb(MqttClient *client, MqttMessage *msg,
             if (debug) printf("Running system command \"%s\"\n", cmd_line);
             system(cmd_line);
         }
-        return MQTT_CODE_ERROR_BAD_ARG;
+        return MQTT_CODE_SUCCESS;
     }
     if (slash - topic >= MAX_KEY_LENGTH) {
         if (debug) printf("Message subtopic exceeds buffer size\n");
-        return MQTT_CODE_ERROR_BAD_ARG;
+        return MQTT_CODE_SUCCESS;
     }
     strncpy(file, topic, slash - topic);
     if (strlen(slash + 1) >= MAX_KEY_LENGTH) {
         if (debug) printf("Message subtopic exceeds buffer size\n");
-        return MQTT_CODE_ERROR_BAD_ARG;
+        return MQTT_CODE_SUCCESS;
     }
     strcpy(param, slash + 1);
     if (strlen(param) == 0) {
         if (debug) printf("Param is empty\n");
-        return MQTT_CODE_ERROR_BAD_ARG;
+        return MQTT_CODE_SUCCESS;
     }
     if ((msg->buffer == NULL) || (msg->total_len == 0)) {
         if (debug) printf("Payload is empty\n");
-        return MQTT_CODE_ERROR_BAD_ARG;
+        return MQTT_CODE_SUCCESS;
     }
     if (msg->total_len > MAX_VALUE_LENGTH - 1) {
         if (debug) printf("Payload is too long\n");
-        return MQTT_CODE_ERROR_BAD_ARG;
+        return MQTT_CODE_SUCCESS;
     }
     // Convert to upper case before validating and saving
     s = param;
@@ -394,8 +532,6 @@ static int mqtt_message_cb(MqttClient *client, MqttMessage *msg,
         }
     } else {
         printf("Validation error: file \"%s\", parameter \"%s\", value \"%s\"\n", file, param, value);
-        // Avoid disconnect when using wolf
-        // return -1; Avoid disconnect when using wolf
         return MQTT_CODE_SUCCESS;
     }
 
@@ -456,6 +592,8 @@ int mqtt_connect()
         if (rc != MQTT_CODE_SUCCESS) {
             fprintf(stderr, "MQTT socket connect error: %s (%d)\n",
                 MqttClient_ReturnCodeToString(rc), rc);
+            // Close the socket, otherwise the next attempt uses it again
+            MqttClient_NetDisconnect(&wolf_client);
             usleep(500*1000);
             continue;
         }
@@ -464,6 +602,8 @@ int mqtt_connect()
         if (rc != MQTT_CODE_SUCCESS) {
             fprintf(stderr, "MQTT connect error: %s (%d)\n",
                 MqttClient_ReturnCodeToString(rc), rc);
+            // Close the socket, otherwise the next attempt uses it again
+            MqttClient_NetDisconnect(&wolf_client);
             usleep(500*1000);
             continue;
         }
@@ -473,6 +613,8 @@ int mqtt_connect()
         if (rc != MQTT_CODE_SUCCESS) {
             fprintf(stderr, "Unable to subscribe to the broker: %s (%d)\n",
                 MqttClient_ReturnCodeToString(rc), rc);
+            // Close the socket, otherwise the next attempt uses it again
+            MqttClient_NetDisconnect(&wolf_client);
             usleep(500*1000);
             continue;
         }

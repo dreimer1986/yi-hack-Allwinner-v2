@@ -2,14 +2,23 @@
 
 export LD_LIBRARY_PATH=/lib:/usr/lib:/home/lib:/home/qigan/lib:/home/app/locallib:/tmp/sd:/tmp/sd/gdb:/tmp/sd/yi-hack/lib
 
-TMPFILE=$(LC_ALL=C tr -dc 'a-zA-Z0-9' < /dev/urandom | dd bs=1 count=16 2>/dev/null)
-TMPFILE=/tmp/$TMPFILE.tmp
-
 YI_HACK_PREFIX="/tmp/sd/yi-hack"
 CAMERA_CONF_FILE="$YI_HACK_PREFIX/etc/camera.conf"
 MQTT_CONF_FILE="$YI_HACK_PREFIX/etc/mqttv4.conf"
 
-. $MQTT_CONF_FILE
+# Read, not sourced: the values may contain spaces
+get_config()
+{
+    grep -w "^$1" $MQTT_CONF_FILE | cut -d "=" -f2-
+}
+
+MQTT_IP=$(get_config MQTT_IP)
+MQTT_PORT=$(get_config MQTT_PORT)
+MQTT_USER=$(get_config MQTT_USER)
+MQTT_PASSWORD=$(get_config MQTT_PASSWORD)
+MQTT_CLIENT_ID=$(get_config MQTT_CLIENT_ID)
+MQTT_TLS=$(get_config MQTT_TLS)
+MQTT_PREFIX=$(get_config MQTT_PREFIX)
 
 if [ -z "$MQTT_IP" ]; then
     exit
@@ -50,28 +59,12 @@ else
     MQTT_CLIENT_KEY=""
 fi
 
-if [ ! -z "$MQTT_USER" ]; then
-    MQTT_USER="-u $MQTT_USER"
+if [ ! -z "$MQTT_CLIENT_ID" ]; then
+    MQTT_CLIENT_ID="-i $MQTT_CLIENT_ID"_conf2mqtt
 fi
-
-if [ ! -z "$MQTT_PASSWORD" ]; then
-    MQTT_PASSWORD="-w $MQTT_PASSWORD"
-fi
-
-echo "#!/bin/sh" > $TMPFILE
-echo "# Fix \"STDIN Wake\": if there is no terminal (boot/cron), re-run the script" >> $TMPFILE
-echo "if [ ! -t 0 ] && [ -z \"$MQTT_STDIN_FIXED\" ]; then" >> $TMPFILE
-echo "    export MQTT_STDIN_FIXED=1" >> $TMPFILE
-echo "    sleep 60 | \"$0\" \"$@\"" >> $TMPFILE
-echo "    exit $?" >> $TMPFILE
-echo "fi" >> $TMPFILE
 
 while IFS='=' read -r key val ; do
     lkey="$(echo $key | tr '[A-Z]' '[a-z]')"
-    echo $YI_HACK_PREFIX/bin/mqtt-pub -h "$MQTT_IP" -p "$MQTT_PORT" $MQTT_USER $MQTT_PASSWORD $MQTT_TLS $MQTT_CA_CERT $MQTT_CLIENT_CERT $MQTT_CLIENT_KEY -n $MQTT_PREFIX/stat/camera/$lkey -m $val -r >> $TMPFILE
-    echo sleep 0.1 >> $TMPFILE
+    $YI_HACK_PREFIX/bin/mqtt-pub -T -h "$MQTT_IP" -p "$MQTT_PORT" $MQTT_CLIENT_ID ${MQTT_USER:+-u "$MQTT_USER"} ${MQTT_PASSWORD:+-w "$MQTT_PASSWORD"} $MQTT_TLS $MQTT_CA_CERT $MQTT_CLIENT_CERT $MQTT_CLIENT_KEY -n $MQTT_PREFIX/stat/camera/$lkey -m $val -r
+    sleep 0.1
 done < "$CAMERA_CONF_FILE"
-
-chmod 0755 $TMPFILE
-sh $TMPFILE
-rm $TMPFILE

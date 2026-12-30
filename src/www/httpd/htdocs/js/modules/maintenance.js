@@ -45,6 +45,9 @@ APP.maintenance = (function($) {
                 URL.revokeObjectURL(url);
             }
         };
+        xhr.onloadend = function() {
+            $('#button-save').attr("disabled", false);
+        };
         xhr.send();
     }
 
@@ -62,11 +65,11 @@ APP.maintenance = (function($) {
         var xhr = new XMLHttpRequest();
         xhr.open('POST', 'cgi-bin/load.sh', true);
         xhr.onload = function() {
-            if (xhr.status === 200) {
-                $('#button-load').attr("disabled", false);
-            }
             var myText = xhr.response;
             $('#text-load').text(myText);
+        };
+        xhr.onloadend = function() {
+            $('#button-load').attr("disabled", false);
         };
         xhr.send(formData);
     }
@@ -141,10 +144,12 @@ APP.maintenance = (function($) {
             url: 'cgi-bin/fw_upgrade.sh?get=upgrade',
             error: function(response) {
                 console.log('error', response);
+                setFwStatus("Error: no valid answer from the camera.");
             },
             success: function(response) {
                 setFwStatus(response);
-                waitForUpgrade();
+                /* otherwise it is an error and the camera doesn't reboot */
+                if (response.indexOf("Download completed") == 0) waitForUpgrade();
             },
             complete: function () {
                 $('#button-upgrade').attr("disabled", false);
@@ -194,10 +199,14 @@ APP.maintenance = (function($) {
             success: function(data) {
                 if (data.local_fw) {
                     setFwStatus("Installed: " + data.fw_version + " - Available: local SD");
-                } else {
+                } else if (!data.latest_fw) {
+                    setFwStatus("Installed: " + data.fw_version + " - Latest release: not available");
+                } else if (data.upgrade) {
                     setFwStatus("Installed: " + data.fw_version + " - Available: " + data.latest_fw);
+                } else {
+                    setFwStatus("Installed: " + data.fw_version + " - Latest release: " + data.latest_fw + " (up to date)");
                 }
-                if ((data.fw_version == data.latest_fw) && (!data.local_fw)) {
+                if (!data.upgrade && !data.local_fw) {
                     $('#button-upgrade').attr("disabled", true);
                 }
             }

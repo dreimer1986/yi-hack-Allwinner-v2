@@ -1,6 +1,7 @@
 #!/bin/sh
 
 CONF_FILE="etc/system.conf"
+CAMERA_CONF_FILE="etc/camera.conf"
 
 YI_PREFIX="/home/app"
 YI_HACK_PREFIX="/tmp/sd/yi-hack"
@@ -15,6 +16,12 @@ HV=${HOMEVER:0:2}
 if [ "${HV:1:1}" == "." ]; then
     HV=${HV:0:1}
 fi
+
+get_camera_config()
+{
+    key=$1
+    grep -w $1 $YI_HACK_PREFIX/$CAMERA_CONF_FILE | cut -d "=" -f2-
+}
 
 get_config()
 {
@@ -39,6 +46,9 @@ start_buffer()
 
 log()
 {
+    if [ "$SYSLOG" == "yes" ]; then
+        logger -t system.sh "$1"
+    fi
     if [ "$DEBUG_LOG" == "yes" ]; then
         echo $1 >> /tmp/sd/hack_debug.log
 
@@ -129,6 +139,24 @@ cp -R /etc/* /tmp/etc
 mount --bind /tmp/etc /etc
 
 hostname -F $YI_HACK_PREFIX/etc/hostname
+
+# Remote syslog: forward the messages of syslog() callers and of the kernel
+SYSLOG_SERVER=$(get_config SYSLOG_SERVER)
+if [ ! -z "$SYSLOG_SERVER" ]; then
+    case "$SYSLOG_SERVER" in
+        *[!A-Za-z0-9.:_-]*)
+            log "Invalid SYSLOG_SERVER, syslogd not started"
+            ;;
+        *)
+            log "Starting syslogd, remote server $SYSLOG_SERVER"
+            # Network only: no local log file in RAM (the kernel has no SysV IPC for -C)
+            $YI_HACK_PREFIX/sbin/syslogd -R "$SYSLOG_SERVER"
+            $YI_HACK_PREFIX/sbin/klogd
+            SYSLOG=yes
+            log "syslogd started"
+            ;;
+    esac
+fi
 
 TZ_TMP=$(get_config TIMEZONE)
 
@@ -261,22 +289,29 @@ else
         if [ "$HV" == "11" ] || [ "$HV" == "12" ]; then
             ipc_cmd -1
             sleep 0.5
-            if [[ $(get_config MOTION_DETECTION) == "yes" ]] ; then
+            if [[ $(get_camera_config MOTION_DETECTION) == "yes" ]] ; then
                 ipc_cmd -O on
             else
-                if [[ $(get_config AI_HUMAN_DETECTION) == "yes" ]] ; then
+                if [[ $(get_camera_config AI_HUMAN_DETECTION) == "yes" ]] ; then
                     ipc_cmd -a on
                     sleep 0.1
                 fi
-                if [[ $(get_config AI_VEHICLE_DETECTION) == "yes" ]] ; then
+                if [[ $(get_camera_config AI_VEHICLE_DETECTION) == "yes" ]] ; then
                     ipc_cmd -E on
                     sleep 0.1
                 fi
-                if [[ $(get_config AI_ANIMAL_DETECTION) == "yes" ]] ; then
+                if [[ $(get_camera_config AI_ANIMAL_DETECTION) == "yes" ]] ; then
                     ipc_cmd -N on
                     sleep 0.1
                 fi
             fi
+        fi
+        if [[ $(get_camera_config SOUND_DETECTION) == "yes" ]] ; then
+            ipc_cmd -b on
+            sleep 0.1
+            SENS=$(get_camera_config SOUND_SENSITIVITY)
+            [ -n "$SENS" ] && ipc_cmd -n "$SENS"
+            sleep 0.1
         fi
     )
 fi
@@ -378,6 +413,13 @@ if [[ $(get_config SSHD) == "yes" ]] ; then
     mkdir -p /tmp/mdns.d
     echo -e "type _ssh._tcp\nport 22\n" > /tmp/mdns.d/ssh.service
 fi
+# Ethernet-only mode: keep wlan0 down before mdnsd starts, so a Wi-Fi address
+# is never advertised while the Ethernet link is up.
+if [[ $(get_config ETH_ONLY) == "yes" ]] && [ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" == "1" ] && ifconfig eth0 2>/dev/null | grep -q "inet addr:" ; then
+    touch /tmp/wifi_off
+    ifconfig wlan0 0.0.0.0 2>/dev/null
+    ifconfig wlan0 down 2>/dev/null
+fi
 if [[ $(get_config MDNSD) == "yes" ]] ; then
     MAC_ADDR=$(ifconfig eth0 | awk '/HWaddr/{print substr($5,1)}')
     if [ -z $MAC_ADDR ]; then
@@ -424,7 +466,7 @@ if [[ $(get_config TIMELAPSE) == "yes" ]] ; then
         CRDT="0 * * * *"
     elif [ "$DT" == "120" ] || [ "$DT" == "180" ] || [ "$DT" == "240" ] || [ "$DT" == "360" ]; then
         DTF=$(($DT/60))
-        CRDT="* */$DTF * * *"
+        CRDT="0 */$DTF * * *"
     elif [ "$DT" == "1440" ]; then
         CRDT="0 0 * * *"
     elif [ "${DT:0:4}" == "1440" ]; then
@@ -453,7 +495,12 @@ if [[ $(get_config TIMELAPSE) == "yes" ]] ; then
         fi
         VDT=$(get_config TIMELAPSE_VDT)
         if [ ! -z "$VDT" ]; then
-            echo "$(get_config TIMELAPSE_VDT) /tmp/sd/yi-hack/script/create_avi.sh /tmp/sd/record/timelapse 1920x1080 5" >> /var/spool/cron/crontabs/root
+            # same resolution as time_lapse.sh
+            VRES="640x360"
+            if [[ $(get_config SNAPSHOT_LOW) == "no" ]] ; then
+                VRES="1920x1080"
+            fi
+            echo "$(get_config TIMELAPSE_VDT) /tmp/sd/yi-hack/script/create_avi.sh /tmp/sd/record/timelapse $VRES 5" >> /var/spool/cron/crontabs/root
         fi
     fi
 fi
@@ -479,6 +526,13 @@ echo "PATH=/tmp/sd/yi-hack/bin:/tmp/sd/yi-hack/sbin:/tmp/sd/yi-hack/usr/bin:\$PA
 #rm -f "/tmp/sd/log/log_wifi_connected.tar.gz"
 
 unset TZ
+
+# Start the Ethernet-only monitor only while the option is enabled. When it
+# is off the monitor is not running at all; wd.sh starts it if the setting is
+# turned on from the web UI and restarts it if it dies.
+if [[ $(get_config ETH_ONLY) == "yes" ]] ; then
+    $YI_HACK_PREFIX/script/net_wd.sh >/dev/null 2>&1 &
+fi
 
 log "Starting custom startup.sh"
 if [ -f "/tmp/sd/yi-hack/startup.sh" ]; then

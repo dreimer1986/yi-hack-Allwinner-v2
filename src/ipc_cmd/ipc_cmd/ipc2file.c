@@ -57,7 +57,6 @@ typedef void(*func_ptr_t)(void* arg);
 func_ptr_t *ipc_callbacks;
 
 int exit_main = 0;
-int last_alarm = -1;
 
 int ipc_init()
 {
@@ -384,28 +383,14 @@ void process_event(int *alarm)
             pthread_detach(sound_stop_pthread);
             break;
         case IPC_MSG_MOTION_STOP:
-            switch (last_alarm) {
-                case IPC_MSG_MOTION_START:
-                    remove(FILE_MOTION_START);
-                    break;
-                case IPC_MSG_AI_HUMAN_DETECTION:
-                    remove(FILE_AI_HUMAN_DETECTION);
-                    break;
-                case IPC_MSG_AI_VEHICLE_DETECTION:
-                    remove(FILE_AI_VEHICLE_DETECTION);
-                    break;
-                case IPC_MSG_AI_ANIMAL_DETECTION:
-                    remove(FILE_AI_ANIMAL_DETECTION);
-                    break;
-                case IPC_MSG_BABY_CRYING:
-                    remove(FILE_BABY_CRYING);
-                    break;
-            }
+            // The end of the motion closes all the events but the sound
+            remove(FILE_MOTION_START);
+            remove(FILE_AI_HUMAN_DETECTION);
+            remove(FILE_AI_VEHICLE_DETECTION);
+            remove(FILE_AI_ANIMAL_DETECTION);
+            remove(FILE_BABY_CRYING);
             break;
     }
-
-    if (*alarm != IPC_MSG_SOUND_DETECTION)
-        last_alarm = *alarm;
 
     if (*alarm == IPC_MSG_MOTION_STOP) {
         fprintf(stderr, "CALLBACK MOTION %d STOP\n", *alarm);
@@ -440,6 +425,7 @@ int main(int argc, char **argv)
     char *endptr;
     int c, ret;
     char pid_file[1024];
+    struct sigaction sa;
     int foreground;
 
     ssize_t bytes_read;
@@ -520,8 +506,11 @@ int main(int argc, char **argv)
     }
 
     // Set signal handler
-    signal(SIGTERM, signal_handler);
-    signal(SIGINT, signal_handler);
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = signal_handler;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
 
     if (foreground == 0) {
         ret = daemonize(0);
@@ -575,9 +564,10 @@ int main(int argc, char **argv)
 
         if(bytes_read >= 0) {
             parse_message(buffer, bytes_read);
+        } else if (exit_main != 1) {
+            // mq_receive waits for a message: pause only on errors
+            usleep(500 * 1000);
         }
-
-        usleep(500 * 1000);
     }
 
     ipc_stop();
