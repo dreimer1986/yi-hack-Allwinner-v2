@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-	<a target="_blank" href="https://github.com/roleoroleo/yi-hack-Allwinner-v2/releases">
-		<img src="https://img.shields.io/github/downloads/roleoroleo/yi-hack-Allwinner-v2/total.svg" alt="Releases Downloads">
+	<a target="_blank" href="https://github.com/dreimer1986/yi-hack-Allwinner-v2/releases">
+		<img src="https://img.shields.io/github/downloads/dreimer1986/yi-hack-Allwinner-v2/total.svg" alt="Releases Downloads">
 	</a>
 </p>
 
@@ -34,7 +34,7 @@ If you want to move away from the Yi cloud entirely, then take a look at this re
 
 ### Backup
 It's not easy to brick the cam but it can happen.
-So please, make your backup copy: https://github.com/roleoroleo/yi-hack-Allwinner-v2/wiki/Dump-your-backup-firmware-(SD-card)
+So please, make your backup copy: https://github.com/dreimer1986/yi-hack-Allwinner-v2/wiki/Dump-your-backup-firmware-(SD-card)
 
 Anyway, the hack procedure will create a backup for you.
 
@@ -56,7 +56,7 @@ Otherwise, check setep 4.
 6. Wait a minute for the camera to update.
 7. Check the hack opening the web interface http://IP-CAM (where IP-CAM is the IP address of the cam assigned by your router).
 8. Don't remove the microSD card (yes this hack requires a dedicated microSD card).
-9. Check the FAQ if you have a problem: https://github.com/roleoroleo/yi-hack-Allwinner-v2/wiki/FAQ
+9. Check the FAQ if you have a problem: https://github.com/dreimer1986/yi-hack-Allwinner-v2/wiki/FAQ
 
 
 ### Online Update Procedure
@@ -67,7 +67,7 @@ Otherwise, check setep 4.
 
 
 ### Manual Update Procedure
-Check the wiki: https://github.com/roleoroleo/yi-hack-Allwinner-v2/wiki/Manual-firmware-upgrade
+Check the wiki: https://github.com/dreimer1986/yi-hack-Allwinner-v2/wiki/Manual-firmware-upgrade
 
 
 ### Optional Utilities 
@@ -149,9 +149,9 @@ Currently this project supports only the following cameras:
 | Yi 1080p Home | * | 9.0.58* | y213ga | - |
 | Yi Outdoor 1080p | IFUS - RFUS | 9.0.26* | h30ga | - |
 | Yi Outdoor 1080p | IFUS - RFUS | 11.1.26* | h30ga | - |
-| Yi 1080p Dome | *FUS | 9.0.05* | r30gb | beta version (check this issue https://github.com/roleoroleo/yi-hack-Allwinner-v2/issues/484) |
-| Yi 1080p Dome | *FUS | 12.1.05* | r30gb | beta version (check this issue https://github.com/roleoroleo/yi-hack-Allwinner-v2/issues/484) |
-| Yi Dome Guard | YRS | 9.0.05* | r30gb | beta version (check this issue https://github.com/roleoroleo/yi-hack-Allwinner-v2/issues/484) |
+| Yi 1080p Dome | *FUS | 9.0.05* | r30gb | beta version (check this issue https://github.com/dreimer1986/yi-hack-Allwinner-v2/issues/484) |
+| Yi 1080p Dome | *FUS | 12.1.05* | r30gb | beta version (check this issue https://github.com/dreimer1986/yi-hack-Allwinner-v2/issues/484) |
+| Yi Dome Guard | YRS | 9.0.05* | r30gb | beta version (check this issue https://github.com/dreimer1986/yi-hack-Allwinner-v2/issues/484) |
 | Yi Dome Camera U (Full HD) | BFUS - SFUS | 9.0.22* | h52ga | - |
 | Yi Dome Camera U (2K) | BFUS - SFUS | 9.0.21* | h51ga | - |
 | Yi Dome U Pro 2K | LFUS | 9.0.27* | h60ga | - |
@@ -160,15 +160,15 @@ Currently this project supports only the following cameras:
 | Yi Dome Guard | QFUS | 9.0.46* | r35gb | - |
 | Yi Dome Guard | QFUS | 12.1.47* | r35gb | - |
 | Yi Dome Guard | YRS | 9.0.46* | r35gb | - |
-| Yi Dome Guard | YRS | 12.1.47* | r35gb or r37gb | https://github.com/roleoroleo/yi-hack-Allwinner-v2/issues/1156 |
-| Yi Dome Guard | RFUS | 12.1.47* | r35gb or r37gb | https://github.com/roleoroleo/yi-hack-Allwinner-v2/issues/1156 |
+| Yi Dome Guard | YRS | 12.1.47* | r35gb or r37gb | https://github.com/dreimer1986/yi-hack-Allwinner-v2/issues/1156 |
+| Yi Dome Guard | RFUS | 12.1.47* | r35gb or r37gb | https://github.com/dreimer1986/yi-hack-Allwinner-v2/issues/1156 |
 | Yi Pro 2K Home | RFUS - YFUS - ZFUS | 12.0.51* | y623 | - |
 | Kami mini home | IFUS | 9.0.20* | y28ga | - |
 | Yi Outdoor | - | 9.0.08* | q705br | - |
 | MIBAO G1 1296p dome | - | 9.0.04* | qg311r | - |
 | - | - | 9.0.07* | q321br_lsx | - |
 | BLITZWOLF BW-YIC1 | - | 9.0.41* | b091qp | - |
-| ESCAM PT202 | - | 9.0.41* | b091qp | https://github.com/roleoroleo/yi-hack-Allwinner-v2/discussions/624#discussioncomment-5816561 |
+| ESCAM PT202 | - | 9.0.41* | b091qp | https://github.com/dreimer1986/yi-hack-Allwinner-v2/discussions/624#discussioncomment-5816561 |
 | YS-QC-02 | - | 9.0.41* | b091qp | https://github.com/roleoroleo/yi-hack_ha_integration/issues/84 |
 | Flood Light Camera Outdoor L850Y-US | - | 9.0.41* | b091qp | - |
 | Tovendor Mini Smart Home Camera | - | 9.0.41* | b091qp | - |
@@ -196,7 +196,7 @@ Are you using Home Assistant? Do you want to integrate your cam? Try these custo
 - https://github.com/roleoroleo/yi-hack_ha_integration
 - https://github.com/AlexxIT/WebRTC
 
-You can also use the [web services](https://github.com/roleoroleo/yi-hack-Allwinner-v2/wiki/Web-services-description) in Home Assistant -- here's one way to do that. (This example requires the nanotts optional utility to be installed on the camera.) Set up a rest_command in your configuration.yaml to call one of the [web services](https://github.com/roleoroleo/yi-hack-Allwinner-v2/wiki/Web-services-description). 
+You can also use the [web services](https://github.com/dreimer1986/yi-hack-Allwinner-v2/wiki/Web-services-description) in Home Assistant -- here's one way to do that. (This example requires the nanotts optional utility to be installed on the camera.) Set up a rest_command in your configuration.yaml to call one of the [web services](https://github.com/dreimer1986/yi-hack-Allwinner-v2/wiki/Web-services-description). 
 ```
 rest_command:
   camera_announce:
@@ -304,8 +304,8 @@ Features
 
 If you want to build your own firmware, clone this git and compile using a linux machine. Quick explanation:
 
-1. Download and install the SDK as described [here](https://github.com/roleoroleo/yi-hack-Allwinner-v2/wiki/Build-your-own-firmware)
-2. Clone this git: `git clone https://github.com/roleoroleo/yi-hack-Allwinner-v2`
+1. Download and install the SDK as described [here](https://github.com/dreimer1986/yi-hack-Allwinner-v2/wiki/Build-your-own-firmware)
+2. Clone this git: `git clone https://github.com/dreimer1986/yi-hack-Allwinner-v2`
 3. Init modules: `git submodule update --init`
 4. Compile: `./scripts/compile.sh`
 5. Pack the firmware: `./scripts/pack_fw.all.sh`
@@ -316,7 +316,7 @@ Instead of installing the SDK on your host machine, there's also the option to u
 ## Unbricking
 
 If your camera doesn't start, no panic. This hack is not a permanent change, remove your SD card and the cam will come back to the original state.
-If the camera still won't start, try the "Unbrick the cam" procedure https://github.com/roleoroleo/yi-hack-Allwinner-v2/wiki/Unbrick-the-cam.
+If the camera still won't start, try the "Unbrick the cam" procedure https://github.com/dreimer1986/yi-hack-Allwinner-v2/wiki/Unbrick-the-cam.
 
 ----
 
@@ -331,5 +331,5 @@ If you like this project, you can buy roleo a beer :)
 
 Click [here](https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=JBYXDMR24FW7U&currency_code=EUR&source=url) or use the below QR code to donate via PayPal
 <p align="center">
-  <img src="https://github.com/roleoroleo/yi-hack-Allwinner-v2/assets/39277388/37ff6496-0903-4633-b203-9569b28e0f1c"/>
+  <img src="https://github.com/dreimer1986/yi-hack-Allwinner-v2/assets/39277388/37ff6496-0903-4633-b203-9569b28e0f1c"/>
 </p>
